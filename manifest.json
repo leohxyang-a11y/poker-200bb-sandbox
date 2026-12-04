@@ -1,0 +1,32 @@
+{
+  "name": "200BB 德州扑克 GTO & 剥削训练沙盒",
+  "short_name": "200BB德州",
+  "description": "纯离线 200BB 德州扑克 GTO 均衡基准 + 贝叶斯动态剥削训练沙盒，含实战陪练桌、13x13范围矩阵、万手EV实验室与理论学院。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1118",
+  "theme_color": "#0b1118",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
