@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1118" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="200BB德州" />
+  <title>200BB 德州扑克 GTO &amp; 剥削策略离线训练沙盒</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- 顶部导航栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-logo">♠</span>
+      <div>
+        <h1>200BB 德州扑克 GTO &amp; 剥削策略训练沙盒</h1>
+        <p class="subtitle">纯本地离线运行 · 初始 200BB (&lt;100BB 自动补满) · GTO 均衡基准 + 贝叶斯动态剥削双核教学</p>
+      </div>
+    </div>
+    <nav class="nav-tabs" id="mainNavTabs">
+      <button class="nav-tab active" data-tab="tab-table"><span class="tab-ico">🃏</span><span class="tab-txt"> 实战陪练牌桌</span><span class="tab-txt-short">实战桌</span></button>
+      <button class="nav-tab" data-tab="tab-ranges"><span class="tab-ico">📊</span><span class="tab-txt"> 200BB 范围与推演器</span><span class="tab-txt-short">矩阵推演</span></button>
+      <button class="nav-tab" data-tab="tab-sim"><span class="tab-ico">🧪</span><span class="tab-txt"> 万手 EV 验证实验室</span><span class="tab-txt-short">万手EV</span></button>
+      <button class="nav-tab" data-tab="tab-academy"><span class="tab-ico">🎓</span><span class="tab-txt"> GTO 与剥削学院</span><span class="tab-txt-short">理论学院</span></button>
+    </nav>
+  </header>
+
+  <main class="main-container">
+    <!-- ==================== TAB 1: 实战陪练牌桌 ==================== -->
+    <section id="tab-table" class="tab-panel active">
+      <!-- 手机端精简顶部状态栏（PC端隐藏） -->
+      <div class="mobile-kpi-bar">
+        <div class="mobile-kpi-items">
+          <span>#<strong id="mKpiHandNum">0</strong>手</span>
+          <span>盈亏 <strong id="mKpiNetProfit">0.0BB</strong></span>
+          <span>补码 <strong id="mKpiTopUps">0</strong></span>
+        </div>
+        <button id="btnToggleMobileSettings" class="btn-mini">⚙️ 设置</button>
+      </div>
+
+      <div class="table-toolbar" id="tableToolbar">
+        <div class="toolbar-group">
+          <label>桌型模式：</label>
+          <select id="selTableMode">
+            <option value="6MAX" selected>6-Max 六人常规桌 (200BB)</option>
+            <option value="HU">HU 单挑特训桌 (200BB)</option>
+          </select>
+        </div>
+        <div class="toolbar-group">
+          <label>教练模式：</label>
+          <select id="selCoachMode">
+            <option value="LIVE" selected>实时导航 (行动前展示GTO+剥削分析)</option>
+            <option value="EXAM">实战盲测 (行动时隐藏提示，局后评分复盘)</option>
+          </select>
+        </div>
+        <div class="toolbar-group">
+          <label>抽水环境：</label>
+          <select id="selRakeMode">
+            <option value="0" selected>零抽水 (纯理论 EV 对照)</option>
+            <option value="1">线上常规 5% (封顶 3BB)</option>
+          </select>
+        </div>
+        <div class="toolbar-group toolbar-btns">
+          <button id="btnConfigSeats" class="btn-secondary">⚙️ 配置牌桌AI对手风格</button>
+          <button id="btnResetTable" class="btn-secondary">🔄 重置牌桌统计</button>
+          <button id="btnResetAllStorage" class="btn-secondary btn-danger-outline">🗑️ 重置全部存档</button>
+        </div>
+        <div class="session-kpis">
+          <span class="kpi-pill">第 <strong id="kpiHandNum">0</strong> 手</span>
+          <span class="kpi-pill">净盈亏: <strong id="kpiNetProfit">0.0 BB</strong></span>
+          <span class="kpi-pill">自动补码: <strong id="kpiTopUps">0</strong> 次</span>
+          <span class="kpi-pill">平均决策损失: <strong id="kpiAvgLoss">0.00 BB</strong></span>
+        </div>
+      </div>
+
+      <!-- 对手配置折叠抽屉 -->
+      <div id="seatConfigDrawer" class="config-drawer hidden">
+        <div class="drawer-header">
+          <span>🎯 自定义各座位 AI 牌风（更换后该座位 HUD 样本重新统计，考验你的读牌与剥削适应力）</span>
+          <button id="btnCloseSeatDrawer" class="btn-mini">收起 ✕</button>
+        </div>
+        <div id="seatConfigGrid" class="seat-config-grid"></div>
+      </div>
+
+      <div class="table-workspace">
+        <!-- 左侧牌桌与操作区 -->
+        <div class="felt-column">
+          <div class="poker-felt" id="pokerFelt">
+            <div class="felt-inner-ring"></div>
+            <!-- 桌面中央公共牌与底池信息 -->
+            <div class="table-center">
+              <div class="pot-banner">
+                <span>总底池 Pot: <strong id="lblPotBB">0.0 BB</strong></span>
+                <span class="divider">|</span>
+                <span id="lblStreetBadge">等待发牌</span>
+              </div>
+              <div class="board-cards" id="boardCardsContainer">
+                <div class="card-slot empty"></div>
+                <div class="card-slot empty"></div>
+                <div class="card-slot empty"></div>
+                <div class="card-slot empty"></div>
+                <div class="card-slot empty"></div>
+              </div>
+              <div class="rule-badge">规则：盲注 0.5 / 1.0 BB · 初始 200BB · &lt;100BB 自动补满 200BB · 四色牌面</div>
+            </div>
+
+            <!-- 动态渲染 2~6 个座位 -->
+            <div id="seatsLayer" class="seats-layer"></div>
+          </div>
+
+          <!-- 玩家底部操作控制台 -->
+          <div class="action-console" id="actionConsole">
+            <div id="nextHandBar" class="next-hand-bar">
+              <button id="btnDealHand" class="btn-primary btn-large">▶ 发新的一手牌 (快捷键: 空格 Space)</button>
+              <span class="hint-text">提示：鼠标悬停在任一 AI 座位的 HUD 条上，可查看其实时统计与剥削建议。</span>
+            </div>
+
+            <div id="heroActionBar" class="hero-action-bar hidden">
+              <div class="main-action-btns">
+                <button id="btnFold" class="btn-act btn-fold">弃牌 Fold (F)</button>
+                <button id="btnCheckCall" class="btn-act btn-call">过牌 Check (C)</button>
+                <button id="btnBetRaise" class="btn-act btn-raise">下注 / 加注 (R)</button>
+              </div>
+              <div class="sizing-controls" id="sizingControls">
+                <div class="quick-size-btns">
+                  <button class="btn-size" data-pct="0.33">33% 池</button>
+                  <button class="btn-size" data-pct="0.50">50% 池</button>
+                  <button class="btn-size" data-pct="0.75">75% 池</button>
+                  <button class="btn-size" data-pct="1.20">120% 超池</button>
+                  <button class="btn-size" data-pct="geo">几何尺度</button>
+                  <button class="btn-size" data-pct="rec">教练推荐</button>
+                  <button class="btn-size btn-allin" data-pct="allin">全下 200BB+</button>
+                </div>
+                <div class="slider-row">
+                  <input type="range" id="rngBetSize" min="2" max="200" step="0.5" value="2.5" />
+                  <div class="num-input-wrap">
+                    <input type="number" id="numBetSize" min="1" max="1000" step="0.5" value="2.5" />
+                    <span>BB</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 手机端教练实时评级条（点击滑出完整教练抽屉，PC端隐藏） -->
+          <button type="button" id="mobileCoachTrigger" class="mobile-coach-bar">
+            <span class="mcb-left">
+              <span class="mcb-icon">🧠</span>
+              <span id="mobileCoachSummaryText">GTO &amp; 剥削教练舱 · 点击查看实时建议与复盘</span>
+            </span>
+            <span class="mcb-arrow">展开 ▲</span>
+          </button>
+
+          <!-- 牌局实时动作日志 -->
+          <div class="log-panel">
+            <div class="panel-title-row">
+              <h4>📜 牌局行动实录 &amp; 自动补码监控</h4>
+              <span id="lblGradeSummary" class="grade-summary-pills">评级统计: 暂无</span>
+            </div>
+            <div id="actionLogList" class="action-log-list"></div>
+          </div>
+        </div>
+
+        <!-- 手机端教练抽屉遮罩 -->
+        <div id="mobileCoachBackdrop" class="mobile-coach-backdrop hidden"></div>
+
+        <!-- 右侧双核实时教练与逐街复盘舱（手机端变为底部滑出抽屉） -->
+        <aside class="coach-column" id="coachDrawerColumn">
+          <div class="coach-card">
+            <div class="coach-header">
+              <h3>🧠 GTO 基准 &amp; 动态剥削双核教练舱</h3>
+              <div class="coach-header-right">
+                <span id="coachModeTag" class="mode-tag">实时导航</span>
+                <button type="button" id="btnCloseMobileCoach" class="btn-mini mobile-only-btn">收起 ✕</button>
+              </div>
+            </div>
+
+            <!-- 实时指导视图 -->
+            <div id="liveCoachBody" class="coach-body">
+              <div class="empty-coach-hint">
+                点击左侧 <strong>“发新的一手牌”</strong> 开始训练。<br/>
+                每当轮到你决策时，此处将实时解算：<br/>
+                1. 面对对手估算范围的蒙特卡洛胜率 (Equity)<br/>
+                2. 底池赔率、MDF、SPR 与几何全下尺度<br/>
+                3. <strong>GTO 均衡频率</strong> vs <strong>基于 HUD 样本的贝叶斯剥削调整</strong>
+              </div>
+            </div>
+
+            <!-- 当前/上一手逐街复盘成绩单 -->
+            <div class="review-section">
+              <div class="panel-title-row">
+                <h4>📋 逐街动作评分与复盘诊断</h4>
+                <select id="selHistoryHand" class="history-select">
+                  <option value="current">当前手牌实时点评</option>
+                </select>
+              </div>
+              <div id="decisionReviewList" class="decision-review-list">
+                <div class="muted-note">完成动作后，教练将在此给出 S / A / B / C / D 评级与具体 EV 损益解析。</div>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 200BB 范围矩阵与推演计算器 ==================== -->
+    <section id="tab-ranges" class="tab-panel">
+      <div class="two-col-grid">
+        <!-- 左栏：13x13 翻前范围矩阵 & 闪电刷题 -->
+        <div class="card-box">
+          <div class="box-header">
+            <h3>📐 200BB 深筹码 13×13 翻前 GTO 范围矩阵</h3>
+            <select id="selRangeScenario">
+              <optgroup label="率先开池 (RFI - 2.5BB / SB 3BB)">
+                <option value="RFI_UTG">UTG 枪口位开池 (200BB)</option>
+                <option value="RFI_HJ">HJ 位开池 (200BB)</option>
+                <option value="RFI_CO">CO 关煞位开池 (200BB)</option>
+                <option value="RFI_BTN" selected>BTN 庄位开池 (200BB)</option>
+                <option value="RFI_SB">SB 小盲位开池 (3.0BB)</option>
+                <option value="RFI_HU">HU 单挑 BTN/SB 开池 (80%+)</option>
+              </optgroup>
+              <optgroup label="面对开池防守与 3-Bet (200BB)">
+                <option value="VS_IP_VS_EP">CO/BTN 有利位置 vs 前位开池</option>
+                <option value="VS_BTN_VS_LP">BTN 庄位 vs CO 开池</option>
+                <option value="VS_SB_VS_OPEN">SB 小盲 vs 开池 (严格 3-Bet or Fold)</option>
+                <option value="VS_BB_VS_STEAL">BB 大盲 vs 后位偷盲开池</option>
+                <option value="VS_BB_VS_EP">BB 大盲 vs 前位开池</option>
+              </optgroup>
+              <optgroup label="面对 3-Bet 继续与 4-Bet (200BB)">
+                <option value="VS3B_IP">有利位置 (IP) 面对 3-Bet</option>
+                <option value="VS3B_OOP">不利位置 (OOP) 面对 3-Bet</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <div class="matrix-legend">
+            <span><i class="dot dot-raise"></i> 加注 / 3-Bet / 4-Bet</span>
+            <span><i class="dot dot-call"></i> 平跟防守 (Call)</span>
+            <span><i class="dot dot-fold"></i> 弃牌 (Fold)</span>
+            <span class="combo-stat" id="lblRangeComboStat">继续比例: --%</span>
+          </div>
+
+          <div id="rangeMatrix13x13" class="range-matrix"></div>
+
+          <div id="rangeCellDetail" class="cell-detail-box">
+            点击上方 13×13 矩阵中的任意手牌（右上角 <code>s</code> 代表同花，左下角 <code>o</code> 代表杂色，对角线为口袋对），查看该手牌在 <strong>200BB 深筹码</strong>下的精确混合频率与战略定位。
+          </div>
+
+          <!-- 翻前肌肉记忆闪电快练 -->
+          <div class="drill-box">
+            <div class="drill-header">
+              <h4>⚡ 200BB 翻前范围肌肉记忆快练</h4>
+              <span id="lblDrillScore">正确率: 0 / 0</span>
+            </div>
+            <div id="drillPrompt" class="drill-prompt">加载中...</div>
+            <div class="drill-btns">
+              <button class="btn-act btn-raise" data-drill="raise">加注 / 3-Bet / 4-Bet</button>
+              <button class="btn-act btn-call" data-drill="call">平跟 Call</button>
+              <button class="btn-act btn-fold" data-drill="fold">弃牌 Fold</button>
+              <button id="btnNextDrill" class="btn-secondary">下一题 ➔</button>
+            </div>
+            <div id="drillFeedback" class="drill-feedback"></div>
+          </div>
+        </div>
+
+        <!-- 右栏：GTO 博弈数学 & 节点锁定(Node-Locking)剥削推演器 -->
+        <div class="card-box">
+          <div class="box-header">
+            <h3>🔬 GTO 博弈数学 &amp; 节点锁定 (Node-Locking) 剥削推演器</h3>
+          </div>
+          <p class="section-intro">
+            拖动下方滑块设置底池、下注额与有效筹码，再锁定对手真实的<strong>弃牌率</strong>与<strong>诈唬占比</strong>，亲眼观察何时应当执行 <strong>100% 纯诈唬</strong>，何时必须<strong>无视 MDF 果断弃牌</strong>！
+          </p>
+
+          <div class="calc-sliders">
+            <div class="calc-row">
+              <label>当前底池 P (对手下注前): <strong id="valCalcPot">30</strong> BB</label>
+              <input type="range" id="sldCalcPot" min="2" max="200" step="1" value="30" />
+            </div>
+            <div class="calc-row">
+              <label>下注金额 B: <strong id="valCalcBet">22.5</strong> BB (<span id="valCalcBetPct">75%</span> 底池)</label>
+              <input type="range" id="sldCalcBet" min="1" max="300" step="0.5" value="22.5" />
+            </div>
+            <div class="calc-row">
+              <label>有效剩余筹码 S: <strong id="valCalcStack">150</strong> BB | 规划全下街数 N: <strong id="valCalcStreets">2</strong> 条街</label>
+              <div class="dual-slider">
+                <input type="range" id="sldCalcStack" min="10" max="400" step="5" value="150" />
+                <select id="selCalcStreets">
+                  <option value="1">1 条街 (河牌圈)</option>
+                  <option value="2" selected>2 条街 (转牌+河牌)</option>
+                  <option value="3">3 条街 (翻牌+转牌+河牌)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="metrics-grid" id="calcMetricsGrid"></div>
+
+          <div class="nodelock-panel">
+            <h4>🔒 节点锁定 (Node-Locking) 剥削模拟器</h4>
+            <div class="calc-row">
+              <label>【进攻视角】假设对手面对你下注 B 的<strong>真实弃牌率</strong>为: <strong id="valLockFold">52%</strong></label>
+              <input type="range" id="sldLockFold" min="0" max="95" step="1" value="52" />
+              <div id="resBluffLock" class="lock-result"></div>
+            </div>
+            <div class="calc-row">
+              <label>【防守视角】假设对手河牌下注 B 范围中<strong>真实诈唬占比</strong>为: <strong id="valLockBluff">15%</strong></label>
+              <input type="range" id="sldLockBluff" min="0" max="80" step="1" value="15" />
+              <div id="resCatchLock" class="lock-result"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: 万手策略 EV 验证实验室 ==================== -->
+    <section id="tab-sim" class="tab-panel">
+      <div class="card-box">
+        <div class="sim-controls-bar">
+          <div>
+            <h3>🧪 同牌面双轨万手 EV 验证实验室 (Duplicate Poker Benchmark)</h3>
+            <p class="section-intro">
+              消除发牌运气干扰！系统向<strong>【纯 GTO 基准 AI】</strong>与<strong>【GTO + 贝叶斯动态剥削 AI】</strong>发放完全相同的牌序，严格执行 <strong>200BB 带入、&lt;100BB 自动补满至 200BB</strong>，验证长期正 EV 与剥削超额收益。
+            </p>
+          </div>
+          <div class="sim-form">
+            <label>目标对手生态池：
+              <select id="selSimPool">
+                <option value="MIXED_POOL" selected>线上真实混合池 (跟注站+常客+紧弱+疯鱼轮换)</option>
+                <option value="STATION">专打【粘池跟注站】(检验薄价值与0诈唬剥削)</option>
+                <option value="NIT">专打【紧弱岩石】(检验高频偷池与弃抓诈牌)</option>
+                <option value="MANIAC">专打【松凶疯鱼】(检验设伏慢打与宽抓诈)</option>
+                <option value="TAG_LEAK">专打【有漏点常规常客】(检验转河超池施压)</option>
+                <option value="GTO">对照实验：专打【GTO 均衡大师】(无漏洞对手)</option>
+              </select>
+            </label>
+            <label>模拟总手数：
+              <select id="selSimHands">
+                <option value="1000">1,000 手 (观察短期波动)</option>
+                <option value="3000" selected>3,000 手 (标准收敛验证)</option>
+                <option value="6000">6,000 手 (深度大样本)</option>
+                <option value="10000">10,000 手 (万手铁律实证)</option>
+              </select>
+            </label>
+            <button id="btnRunSim" class="btn-primary">🚀 启动双轨万手模拟</button>
+          </div>
+        </div>
+
+        <div class="sim-kpi-row">
+          <div class="sim-stat-card cyan">
+            <span class="stat-label">轨道 A：纯 GTO 均衡策略</span>
+            <strong class="stat-big" id="simGtoBB100">-- BB/100</strong>
+            <span class="stat-sub" id="simGtoDetail">总净利: -- BB | 自动补码: -- 次 | 最大回撤: -- BB</span>
+          </div>
+          <div class="sim-stat-card gold">
+            <span class="stat-label">轨道 B：GTO + 贝叶斯动态剥削</span>
+            <strong class="stat-big" id="simExpBB100">-- BB/100</strong>
+            <span class="stat-sub" id="simExpDetail">总净利: -- BB | 自动补码: -- 次 | 最大回撤: -- BB</span>
+          </div>
+          <div class="sim-stat-card green">
+            <span class="stat-label">剥削策略创造的超额盈率 (Δ Alpha)</span>
+            <strong class="stat-big" id="simDeltaBB100">-- BB/100</strong>
+            <span class="stat-sub" id="simProgressLabel">准备就绪，点击上方按钮开始运行</span>
+          </div>
+        </div>
+
+        <div class="canvas-wrap">
+          <canvas id="simChartCanvas" width="1120" height="390"></canvas>
+        </div>
+
+        <div id="simConclusionBox" class="sim-conclusion">
+          💡 <strong>实验导读</strong>：为什么线上德州长期必看 <code>BB/100</code>（每百手赢得大盲数）？在单手 200BB 深筹码对局中，短期几百手内哪怕拥有 +15 BB/100 的顶尖技术优势，也可能经历 200~400BB 的正常下风期回撤（自动补码机制保障你始终拥有 200BB 完整策略空间以获取最大隐含赔率）。一旦手数跨越 3,000~10,000 手，正 EV 斜率将无可阻挡地主导最终盈利！
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: GTO 与剥削理论学院 ==================== -->
+    <section id="tab-academy" class="tab-panel">
+      <div class="academy-layout">
+        <div class="academy-sidebar card-box">
+          <h3>📚 完整理论课程目录</h3>
+          <div id="chapterNavList" class="chapter-nav-list"></div>
+          <hr class="sep" />
+          <h3>🎯 200BB 实战情境通关考场</h3>
+          <p class="muted-note">共 8 道经典深筹码 GTO vs 剥削实战抉择题，检验你的理论内化程度：</p>
+          <button id="btnOpenQuizView" class="btn-primary full-width">进入 8 大实战考题特训</button>
+        </div>
+
+        <div class="academy-content card-box" id="academyMainArea"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 核心引擎脚本（无模块跨域限制，同时兼容本地 Server 与直接打开 index.html） -->
+  <script src="js/evaluator.js"></script>
+  <script src="js/ranges_200bb.js"></script>
+  <script src="js/gto_exploit_engine.js"></script>
+  <script src="js/academy_data.js"></script>
+  <script src="js/table_game.js"></script>
+  <script src="js/simulator.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
