@@ -5,7 +5,7 @@
  * - 联网时优先获取最新资源并自动刷新本地缓存（Network-First），避免旧样式粘滞；
  * - 断网时无缝回退本地缓存，实现 100% 离线运行。
  */
-const CACHE_NAME = 'poker-200bb-pwa-v2';
+const CACHE_NAME = 'poker-200bb-pwa-v3';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
