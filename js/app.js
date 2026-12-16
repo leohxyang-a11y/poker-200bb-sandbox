@@ -286,17 +286,36 @@
       if (canRaise) {
         const advice = table.getHeroLiveCoachAdvice();
         currentLiveAdvice = advice;
-        const recAdd = advice ? advice.strategy.exploit.sizeBB : minTotalOnStreet;
-        const recTotal = Math.min(maxTotalOnStreet, Math.max(minTotalOnStreet, +(hero.streetBetBB + recAdd).toFixed(1)));
+        const isExam = table.coachMode === 'EXAM';
+        const btnRec = document.getElementById('btnRecSize');
+        let recTotal = minTotalOnStreet;
+
+        if (btnRec) {
+          btnRec.classList.toggle('hidden', isExam);
+        }
+
+        if (!isExam && advice) {
+          // 统一口径：strategy.exploit.sizeBB 本身即为【本街总注额】，不再叠加 hero.streetBetBB
+          recTotal = Math.min(maxTotalOnStreet, Math.max(minTotalOnStreet, +advice.strategy.exploit.sizeBB.toFixed(1)));
+          if (btnRec) {
+            if (advice.strategy.isExploitSizeShifted) {
+              btnRec.textContent = `剥削推荐 ${recTotal.toFixed(1)}BB`;
+              btnRec.title = `GTO 基准: ${advice.strategy.gto.sizeBB.toFixed(1)} BB | 剥削推荐: ${recTotal.toFixed(1)} BB`;
+            } else {
+              btnRec.textContent = `教练推荐 ${recTotal.toFixed(1)}BB`;
+              btnRec.title = `GTO 与教练推荐一致: ${recTotal.toFixed(1)} BB`;
+            }
+          }
+        }
 
         const rng = document.getElementById('rngBetSize');
         const num = document.getElementById('numBetSize');
         rng.min = minTotalOnStreet;
         rng.max = maxTotalOnStreet;
-        rng.value = recTotal;
+        rng.value = recTotal.toFixed(1);
         num.min = minTotalOnStreet;
         num.max = maxTotalOnStreet;
-        num.value = recTotal;
+        num.value = recTotal.toFixed(1);
         updateRaiseButtonLabel(recTotal, table.currentBetBB);
       }
     }
@@ -393,11 +412,29 @@
       const fPct = Math.max(0, 100 - rPct - cPct);
       return `
         <div class="freq-bar">
-          ${rPct > 0 ? `<div class="seg-raise" style="width:${rPct}%">${rPct >= 12 ? '加注 ' + rPct + '%' : ''}</div>` : ''}
+          ${rPct > 0 ? `<div class="seg-raise" style="width:${rPct}%">${rPct >= 12 ? (ctx.toCallBB > 0 ? '加注 ' : '下注 ') + rPct + '%' : ''}</div>` : ''}
           ${cPct > 0 ? `<div class="seg-call" style="width:${cPct}%">${cPct >= 12 ? (ctx.toCallBB > 0 ? '跟注 ' : '过牌 ') + cPct + '%' : ''}</div>` : ''}
           ${fPct > 0 ? `<div class="seg-fold" style="width:${fPct}%">${fPct >= 12 ? '弃牌 ' + fPct + '%' : ''}</div>` : ''}
         </div>`;
     }
+
+    function buildBlockerCardHtml(blk) {
+      if (!blk) return '';
+      const tagHtml = (blk.tags || []).map(t => `<span class="blk-tag">${t}</span>`).join('');
+      return `
+        <div class="blocker-card">
+          <div class="blocker-head">
+            <span>🧱 <strong>阻挡牌与反向阻挡</strong></span>
+            <span class="blk-badge ${blk.badgeClass || 'blk-neutral'}">${blk.badgeText || '中性阻挡'}</span>
+          </div>
+          <div class="blk-tags">${tagHtml}</div>
+          <div class="blk-desc">${blk.summary || ''}</div>
+        </div>`;
+    }
+
+    const expSizeRightHtml = strategy.isExploitSizeShifted
+      ? `剥削尺度: <strong style="color:#f5b942">${strategy.exploit.sizeLabel}</strong>`
+      : `教练尺度: <strong style="color:#34d399">${strategy.exploit.sizeLabel} (与GTO一致)</strong>`;
 
     body.innerHTML = `
       <div class="coach-metrics-mini">
@@ -406,6 +443,8 @@
         <div class="m-cell"><span>防守频率 MDF</span><strong>${ctx.toCallBB > 0 ? (m.mdf * 100).toFixed(0) + '%' : '--'}</strong></div>
         <div class="m-cell"><span>有效 SPR / 几何</span><strong>${m.spr} / ${(m.geoFraction * 100).toFixed(0)}%</strong></div>
       </div>
+
+      ${buildBlockerCardHtml(strategy.blocker)}
 
       <div class="freq-bar-group">
         <div class="freq-bar-title">
@@ -419,7 +458,7 @@
       <div class="freq-bar-group">
         <div class="freq-bar-title">
           <span>⚔️ <strong>贝叶斯动态剥削</strong> (vs ${ctx.villainName} · 置信度 ${(strategy.hudReport.confidence * 100) | 0}%)</span>
-          <span>剥削尺度: <strong style="color:#f5b942">${strategy.exploit.sizeLabel}</strong></span>
+          <span>${expSizeRightHtml}</span>
         </div>
         ${buildFreqBar(strategy.exploit)}
         <div class="coach-note-box exploit">${strategy.exploit.reasoning}</div>
@@ -467,18 +506,87 @@
       return;
     }
 
-    container.innerHTML = reviews.map(r => `
-      <div class="review-item">
-        <div class="review-top">
-          <strong>${r.streetName} · 你的动作：${r.heroActionDesc}</strong>
-          <span class="grade-badge ${r.gradeInfo.badgeClass}">${r.gradeInfo.grade} · ${r.gradeInfo.label}</span>
-        </div>
-        <div style="margin-bottom:5px;color:#e2e8f0">${r.gradeInfo.summary}</div>
-        <div style="font-size:11.5px;color:#93a7be">
-          • <strong>GTO 逻辑</strong>：${r.gradeInfo.gtoReasoning}<br/>
-          • <strong>剥削逻辑</strong>：${r.gradeInfo.exploitReasoning}
-        </div>
-      </div>`).join('');
+    function normalizeLegacyFreq(obj) {
+      if (!obj) return null;
+      const r = Math.round((obj.raise || 0) * 100);
+      const c = Math.round((obj.call || 0) * 100);
+      const f = Math.max(0, 100 - r - c);
+      return { raise: r, call: c, fold: f };
+    }
+
+    function buildReviewFreqRow(titleHtml, sizeText, freqs, facingBet, chosenType) {
+      if (!freqs) return '';
+      const raiseVerb = facingBet ? '加注' : '下注';
+      const callVerb = facingBet ? '跟注' : '过牌';
+      return `
+        <div class="rf-row">
+          <div class="rf-header">
+            <span class="rf-title">${titleHtml}</span>
+            ${sizeText ? `<span class="rf-size">尺度: <strong>${sizeText}</strong></span>` : ''}
+          </div>
+          <div class="rf-pills">
+            <span class="rf-pill pill-raise ${chosenType === 'raise' ? 'is-chosen' : ''}">${raiseVerb} <strong>${freqs.raise}%</strong></span>
+            <span class="rf-pill pill-call ${chosenType === 'call' ? 'is-chosen' : ''}">${callVerb} <strong>${freqs.call}%</strong></span>
+            ${(facingBet || freqs.fold > 0) ? `<span class="rf-pill pill-fold ${chosenType === 'fold' ? 'is-chosen' : ''}">弃牌 <strong>${freqs.fold}%</strong></span>` : ''}
+          </div>
+          <div class="review-mini-bar">
+            ${freqs.raise > 0 ? `<div class="seg-raise" style="width:${freqs.raise}%"></div>` : ''}
+            ${freqs.call > 0 ? `<div class="seg-call" style="width:${freqs.call}%"></div>` : ''}
+            ${freqs.fold > 0 ? `<div class="seg-fold" style="width:${freqs.fold}%"></div>` : ''}
+          </div>
+        </div>`;
+    }
+
+    container.innerHTML = reviews.map(r => {
+      const g = r.gradeInfo || {};
+      const facingBet = (r.toCallBB || 0) > 0.005;
+      const gtoFreqs = g.gtoFreqs || (r.strategy ? normalizeLegacyFreq(r.strategy.gto) : null);
+      const expFreqs = g.expFreqs || (r.strategy ? normalizeLegacyFreq(r.strategy.exploit) : null);
+      const gtoSizeTxt = g.gtoSizeLabel || (r.strategy && r.strategy.gto ? r.strategy.gto.sizeLabel : '');
+      const expSizeTxt = g.expSizeLabel || (r.strategy && r.strategy.exploit ? r.strategy.exploit.sizeLabel : '');
+      const chosenType = g.chosenActionType || '';
+      const blk = g.blocker || (r.strategy ? r.strategy.blocker : null);
+      const chosenEvVal = typeof g.chosenEV === 'number' ? `${g.chosenEV >= 0 ? '+' : ''}${g.chosenEV.toFixed(2)} BB` : '--';
+      const evLossVal = typeof g.evLoss === 'number' ? g.evLoss.toFixed(2) : '0.00';
+
+      const freqPanelHtml = (gtoFreqs || expFreqs)
+        ? `<div class="review-freq-panel">
+             ${buildReviewFreqRow('🛡️ GTO 基准', gtoSizeTxt, gtoFreqs, facingBet, chosenType)}
+             ${buildReviewFreqRow(`⚔️ 贝叶斯剥削${g.hudConfidencePct !== undefined ? ` (置信${g.hudConfidencePct}%)` : ''}`, expSizeTxt, expFreqs, facingBet, chosenType)}
+           </div>`
+        : '';
+
+      const blockerHtml = blk
+        ? `<div class="review-blocker-box">
+             <div class="blocker-head">
+               <span>🧱 <strong>阻挡牌分析</strong></span>
+               <span class="blk-badge ${blk.badgeClass || 'blk-neutral'}">${blk.badgeText || '中性阻挡'}</span>
+             </div>
+             <div class="blk-tags">${(blk.tags || []).map(t => `<span class="blk-tag">${t}</span>`).join('')}</div>
+             <div class="blk-desc">${blk.summary || ''}</div>
+           </div>`
+        : '';
+
+      return `
+        <div class="review-item">
+          <div class="review-top">
+            <strong>${r.streetName} · 你的动作：${r.heroActionDesc}</strong>
+            <span class="grade-badge ${g.badgeClass}">${g.grade} · ${g.label}</span>
+          </div>
+          <div class="review-meta-row">
+            <span>你的选择占比：GTO <strong>${Math.round((g.gtoFreq || 0) * 100)}%</strong> / 剥削 <strong>${Math.round((g.expFreq || 0) * 100)}%</strong></span>
+            <span>节点 EV: <strong>${chosenEvVal}</strong> · EV 损失: <strong style="color:${g.evLoss > 0.5 ? '#fb923c' : '#34d399'}">-${evLossVal} BB</strong></span>
+            ${g.equityPct !== undefined ? `<span>范围胜率: <strong>${g.equityPct}%</strong>${facingBet ? ` (需 ${g.requiredEqPct}%)` : ''}</span>` : ''}
+          </div>
+          ${freqPanelHtml}
+          ${blockerHtml}
+          <div style="margin:6px 0 5px;color:#e2e8f0">${g.summary}</div>
+          <div style="font-size:11.5px;color:#93a7be">
+            • <strong>GTO 逻辑</strong>：${g.gtoReasoning}<br/>
+            • <strong>剥削逻辑</strong>：${g.exploitReasoning}
+          </div>
+        </div>`;
+    }).join('');
   }
 
   // 绑定牌桌交互事件
@@ -610,19 +718,22 @@
       if (mode === 'allin') {
         target = maxTotal;
       } else if (mode === 'geo' && currentLiveAdvice) {
-        const geoAdd = table.potBB * currentLiveAdvice.strategy.math.geoFraction;
-        target = +(hero.streetBetBB + geoAdd).toFixed(1);
-      } else if (mode === 'rec' && currentLiveAdvice) {
-        target = +(hero.streetBetBB + currentLiveAdvice.strategy.exploit.sizeBB).toFixed(1);
+        const toCall = Math.max(0, table.currentBetBB - hero.streetBetBB);
+        const potAfterCall = table.potBB + toCall;
+        target = +(table.currentBetBB + potAfterCall * currentLiveAdvice.strategy.math.geoFraction).toFixed(1);
+      } else if (mode === 'rec') {
+        if (table.coachMode === 'EXAM' || !currentLiveAdvice) return;
+        // 统一口径：strategy.exploit.sizeBB 本身即为本街总注额，与面板显示 100% 一致
+        target = +currentLiveAdvice.strategy.exploit.sizeBB.toFixed(1);
       } else {
         const pct = parseFloat(mode);
         const toCall = Math.max(0, table.currentBetBB - hero.streetBetBB);
         const potAfterCall = table.potBB + toCall;
         target = +(table.currentBetBB + potAfterCall * pct).toFixed(1);
       }
-      target = Math.min(maxTotal, Math.max(minTotal, target));
-      rngBet.value = target;
-      numBet.value = target;
+      target = Math.min(maxTotal, Math.max(minTotal, +target.toFixed(1)));
+      rngBet.value = target.toFixed(1);
+      numBet.value = target.toFixed(1);
       updateRaiseButtonLabel(target, table.currentBetBB);
     });
   });
