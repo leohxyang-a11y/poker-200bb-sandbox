@@ -763,6 +763,158 @@ select, input[type="number"] {
 .grade-c { background: rgba(251, 146, 60, 0.2); color: #fb923c; border: 1px solid #fb923c; }
 .grade-d { background: rgba(248, 113, 113, 0.2); color: #f87171; border: 1px solid #f87171; }
 
+/* 阻挡牌分析卡片 & 复盘决策百分比区块 */
+.blocker-card,
+.review-blocker-box {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-left: 3px solid #a78bfa;
+  border-radius: 7px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+
+.review-blocker-box {
+  margin: 7px 0;
+  padding: 7px 9px;
+}
+
+.blocker-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 5px;
+  flex-wrap: wrap;
+}
+
+.blk-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.blk-bluff { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.5); }
+.blk-call  { background: rgba(52, 211, 153, 0.18); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.5); }
+.blk-warn  { background: rgba(248, 113, 113, 0.18); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.5); }
+.blk-neutral { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35); }
+
+.blk-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+
+.blk-tag {
+  font-size: 11px;
+  color: #e2e8f0;
+  background: rgba(51, 65, 85, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  padding: 1px 7px;
+  border-radius: 4px;
+}
+
+.blk-desc {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  line-height: 1.48;
+}
+
+.review-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-bottom: 7px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.18);
+}
+
+.review-meta-row strong {
+  color: #e2e8f0;
+}
+
+.review-freq-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: rgba(11, 17, 24, 0.58);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 7px;
+  padding: 7px 9px;
+  margin-bottom: 7px;
+}
+
+.rf-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rf-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  flex-wrap: wrap;
+}
+
+.rf-title {
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.rf-size {
+  font-size: 11px;
+  color: var(--accent-gold);
+}
+
+.rf-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.rf-pill {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+.rf-pill.pill-raise strong { color: #fbbf24; }
+.rf-pill.pill-call strong  { color: #38bdf8; }
+.rf-pill.pill-fold strong  { color: #94a3b8; }
+
+.rf-pill.is-chosen {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: #38bdf8;
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+.rf-pill.pill-raise.is-chosen {
+  background: rgba(217, 119, 6, 0.28);
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35);
+}
+
+.review-mini-bar {
+  display: flex;
+  height: 7px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #1e293b;
+}
+
 /* TAB 2: 13x13 矩阵 & 数学计算器 */
 .two-col-grid {
   display: grid;
@@ -1629,6 +1781,31 @@ select, input[type="number"] {
     align-items: flex-start;
     gap: 3px;
     font-size: 12px;
+  }
+
+  .review-top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+
+  .decision-review-list {
+    max-height: 46vh;
+  }
+
+  .rf-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .rf-pill {
+    font-size: 10.5px;
+    padding: 2px 6px;
+  }
+
+  .blk-desc {
+    font-size: 11px;
   }
 
   .log-panel {
