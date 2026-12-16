@@ -260,7 +260,7 @@
    * 查询翻前 GTO 基准动作频率 { fold, call, raise, raiseSizeBB, scenarioTitle, note }
    */
   function getPreflopGTOFrequencies(params) {
-    const { comboKey, heroPos, isHeadsUp, raiseCount, openerPos, isHeroIP, toCallBB, potBB } = params;
+    const { comboKey, heroPos, isHeadsUp, raiseCount, openerPos, isHeroIP, toCallBB, potBB, currentBetBB } = params;
 
     // 1. 无人加注 (Unopened / Limped -> RFI)
     if (raiseCount === 0) {
@@ -297,8 +297,10 @@
       const rFreq = prof.raise[comboKey] || 0;
       const cFreq = Math.min(1 - rFreq, prof.call[comboKey] || 0);
       const fFreq = Math.max(0, 1 - rFreq - cFreq);
-      // 200BB 3-Bet 尺度: IP 3.2x-3.5x, OOP 4.2x-4.5x
-      const openAmt = Math.max(2.0, toCallBB + (heroPos === 'BB' ? 1.0 : heroPos === 'SB' ? 0.5 : 0));
+      // 200BB 3-Bet 尺度 (本街总注额): IP ~3.4x, OOP ~4.4x
+      const openAmt = currentBetBB && currentBetBB > 1.0
+        ? currentBetBB
+        : Math.max(2.0, toCallBB + (heroPos === 'BB' ? 1.0 : heroPos === 'SB' ? 0.5 : 0));
       const threeBetSize = isHeroIP ? +(openAmt * 3.4).toFixed(1) : +(openAmt * 4.4).toFixed(1);
 
       // 合并对手/英雄继续范围供蒙特卡洛估算
@@ -327,7 +329,7 @@
       const rFreq = prof.raise[comboKey] || 0;
       const cFreq = Math.min(1 - rFreq, prof.call[comboKey] || 0);
       const fFreq = Math.max(0, 1 - rFreq - cFreq);
-      const currentBet = toCallBB + 2.5;
+      const currentBet = currentBetBB && currentBetBB > 2.5 ? currentBetBB : (toCallBB + 2.5);
       const fourBetSize = isHeroIP ? +(currentBet * 2.4).toFixed(1) : +(currentBet * 2.75).toFixed(1);
 
       const contRange = {};
