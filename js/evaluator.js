@@ -507,6 +507,287 @@
     };
   }
 
+  /**
+   * 完整阻挡牌与反向阻挡牌 (Blocker / Unblocker) 战术分析
+   * 覆盖：翻前 Ax/Kx 阻断、翻后坚果/次坚果花阻断、漏听牌反向阻断、顺子关键张阻断、公对/顶对暗三阻断
+   */
+  function analyzeBlockers(holeCards, boardCards, opts) {
+    opts = opts || {};
+    const toCallBB = opts.toCallBB || 0;
+    const street = opts.street !== undefined ? opts.street : (boardCards.length === 0 ? 0 : boardCards.length === 3 ? 1 : boardCards.length === 4 ? 2 : 3);
+    const rankNames = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+
+    const c0 = holeCards[0], c1 = holeCards[1];
+    const r0 = c0 >> 2, s0 = c0 & 3;
+    const r1 = c1 >> 2, s1 = c1 & 3;
+    const hiR = Math.max(r0, r1);
+    const loR = Math.min(r0, r1);
+    const isPair = r0 === r1;
+    const isSuited = s0 === s1;
+
+    const tags = [];
+    const notes = [];
+    let bluffScore = 0;
+    let callScore = 0;
+    let hasNutFlushBlocker = false;
+    let hasStraightBlocker = false;
+    let hasTopValueBlocker = false;
+    let hasReverseBlockerWarn = false;
+
+    // ==================== 1. 翻前阻挡牌分析 ====================
+    if (!boardCards || boardCards.length === 0 || street === 0) {
+      if (hiR === 12) {
+        if (isPair) {
+          tags.push('AA 顶级阻断');
+          bluffScore += 0.2;
+          notes.push('手持 AA 阻断对手几乎全部顶级组合，兼具绝对价值与范围封锁优势。');
+        } else if (loR >= 10) {
+          tags.push('A 高张阻断 (AA/AK 减半)');
+          bluffScore += 0.35;
+          notes.push('持有 A 阻断对手 50% 的 AA 与 25% 的 AK 组合，3-Bet / 4-Bet 价值与施压效率极高。');
+        } else if (isSuited && loR <= 4) {
+          tags.push('Ax 同花极化阻断 (A2s-A5s)');
+          bluffScore += 0.55;
+          notes.push('持有 A 将对手强范围中的 AA 组合砍半、AK 减少 25%，同时自带同花与轮顺(A2345)翻后韧性，是 200BB 翻前 3-Bet / 4-Bet 诈唬的教科书阻断牌。');
+        } else {
+          tags.push('A 高张阻断');
+          bluffScore += 0.3;
+          notes.push('持有 A 有效减少对手 AA/AK 强继续组合，具备一定偷盲与轻 3-Bet 阻断价值。');
+        }
+      } else if (hiR === 11) {
+        tags.push('K 次级高张阻断');
+        bluffScore += 0.22;
+        notes.push('持有 K 阻断对手 50% 的 KK 与 25% 的 AK 组合，可作为次优 3-Bet 阻断候选。');
+      } else if (isPair || (isSuited && hiR - loR <= 2)) {
+        tags.push('不阻断对手高牌 · 隐含赔率型');
+        callScore += 0.2;
+        notes.push('不阻断对手 AA/KK/AK 顶级范围，翻前不宜纯靠阻断牌硬做 4-Bet 诈唬；但在 200BB 深筹码下拥有优异隐含赔率，更适合平跟造暗三/顺花。');
+      } else {
+        tags.push('无关键高牌阻断');
+        notes.push('手牌缺少 A/K 强牌阻断效应，面对紧手加注/3-Bet 时缺乏足够折弃率支撑。');
+      }
+
+      let direction = 'NEUTRAL';
+      let badgeText = '中性阻挡';
+      let badgeClass = 'blk-neutral';
+      if (bluffScore >= 0.3) {
+        direction = 'BLUFF_PLUS';
+        badgeText = '强阻断·利于施压';
+        badgeClass = 'blk-bluff';
+      } else if (callScore >= 0.2) {
+        direction = 'CALL_PLUS';
+        badgeText = '隐含赔率·利于跟注';
+        badgeClass = 'blk-call';
+      }
+
+      return {
+        direction,
+        badgeText,
+        badgeClass,
+        bluffScore: +bluffScore.toFixed(2),
+        callScore: +callScore.toFixed(2),
+        hasNutFlushBlocker,
+        hasStraightBlocker,
+        hasTopValueBlocker,
+        hasReverseBlockerWarn,
+        tags,
+        summary: notes.join(' ')
+      };
+    }
+
+    // ==================== 2. 翻后阻挡牌与反向阻挡分析 ====================
+    const feat = analyzeHandFeatures(holeCards, boardCards);
+    const boardSuitCounts = [0, 0, 0, 0];
+    const boardRankCounts = new Uint8Array(13);
+    const boardRankMaskObj = { mask: 0 };
+    const boardRanksDesc = [];
+    for (let i = 0; i < boardCards.length; i++) {
+      const br = boardCards[i] >> 2;
+      const bs = boardCards[i] & 3;
+      boardSuitCounts[bs]++;
+      boardRankCounts[br]++;
+      boardRankMaskObj.mask |= (1 << br);
+      boardRanksDesc.push(br);
+    }
+    boardRanksDesc.sort((a, b) => b - a);
+    const topBoardRank = boardRanksDesc[0];
+
+    // (A) 同花阻挡 & 河牌漏花反向阻挡 (Unblocker)
+    let domSuit = 0;
+    for (let s = 1; s < 4; s++) {
+      if (boardSuitCounts[s] > boardSuitCounts[domSuit]) domSuit = s;
+    }
+    const domCount = boardSuitCounts[domSuit];
+    const heroDomCards = [];
+    for (let i = 0; i < 2; i++) {
+      if ((holeCards[i] & 3) === domSuit) heroDomCards.push(holeCards[i]);
+    }
+    const heroHasFlush = feat.category >= 5 && (heroDomCards.length + domCount >= 5);
+    const boardHasAceOfDom = boardCards.some(c => (c & 3) === domSuit && (c >> 2) === 12);
+
+    if (domCount >= 3) {
+      if (!heroHasFlush) {
+        const aceCard = heroDomCards.find(c => (c >> 2) === 12);
+        const kingCard = heroDomCards.find(c => (c >> 2) === 11);
+        if (aceCard !== undefined) {
+          hasNutFlushBlocker = true;
+          bluffScore += 0.65;
+          callScore += 0.15;
+          tags.push(`坚果花阻断 ${cardToDisplay(aceCard)}`);
+          notes.push(`牌面已现 ${domCount} 张同花，你手持 ${cardToDisplay(aceCard)} 直接锁死对手全部坚果同花组合，是极化超池诈唬或加注施压的顶级阻断牌。`);
+        } else if (kingCard !== undefined && !boardHasAceOfDom) {
+          bluffScore += 0.35;
+          tags.push(`次坚果花阻断 ${cardToDisplay(kingCard)}`);
+          notes.push(`手持 ${cardToDisplay(kingCard)} 阻断对手次坚果同花价值组合，显著提升诈唬施压成功率。`);
+        } else if (heroDomCards.length > 0) {
+          bluffScore += 0.12;
+          tags.push(`同花花色阻断 ${cardToDisplay(heroDomCards[0])}`);
+          notes.push(`持有单张同花花色 ${cardToDisplay(heroDomCards[0])}，小幅压缩对手同花成牌密度。`);
+        } else {
+          bluffScore -= 0.18;
+          tags.push('无同花阻断');
+          notes.push(`牌面存在 ${domCount} 张同花威胁，但手牌不含该花色，纯空气诈唬时对手仍保有全部同花坚果，切忌无阻断硬诈。`);
+        }
+      } else {
+        tags.push('已成同花价值');
+        notes.push('已击中真实同花成牌，同时自然阻断对手的同花反超组合。');
+      }
+    } else if (domCount === 2 && street === 3) {
+      // 河牌同花听牌全漏掉 (Missed Flush Draw Board) -> 经典 Unblocker 理论
+      if (heroDomCards.length > 0 && feat.category <= 2) {
+        hasReverseBlockerWarn = true;
+        callScore -= 0.35;
+        tags.push(`反向阻挡 (${cardToDisplay(heroDomCards[0])} 阻断漏花诈唬)`);
+        notes.push(`河牌听花未成，但你手持听牌花色 ${cardToDisplay(heroDomCards[0])}，反而阻断了对手最主要的漏听牌诈唬范围，抓诈价值明显下降！`);
+      } else if (heroDomCards.length === 0 && toCallBB > 0 && feat.category >= 1 && feat.category <= 2) {
+        callScore += 0.32;
+        tags.push('优良 Unblocker (不阻断漏花诈唬)');
+        notes.push(`手牌不含牌面未成的听花花色，完整保留了对手范围中的漏花空气诈唬，是理想的抓诈 (Bluff-Catcher) 组合。`);
+      }
+    } else if (domCount === 2 && street < 3 && !feat.flushDraw) {
+      const aceDom = heroDomCards.find(c => (c >> 2) === 12);
+      if (aceDom !== undefined) {
+        bluffScore += 0.18;
+        tags.push(`坚果听花阻断 ${cardToDisplay(aceDom)}`);
+        notes.push(`手持 ${cardToDisplay(aceDom)} 阻断对手的坚果同花听牌继续范围。`);
+      }
+    }
+
+    // (B) 顺子关键张阻挡 (扫描 10 个 5 张顺子窗口)
+    const straightWindows = [
+      { high: 12, ranks: [8, 9, 10, 11, 12], label: 'A-高坚果顺' },
+      { high: 11, ranks: [7, 8, 9, 10, 11], label: 'K-高顺' },
+      { high: 10, ranks: [6, 7, 8, 9, 10], label: 'Q-高顺' },
+      { high: 9,  ranks: [5, 6, 7, 8, 9],  label: 'J-高顺' },
+      { high: 8,  ranks: [4, 5, 6, 7, 8],  label: 'T-高顺' },
+      { high: 7,  ranks: [3, 4, 5, 6, 7],  label: '9-高顺' },
+      { high: 6,  ranks: [2, 3, 4, 5, 6],  label: '8-高顺' },
+      { high: 5,  ranks: [1, 2, 3, 4, 5],  label: '7-高顺' },
+      { high: 4,  ranks: [0, 1, 2, 3, 4],  label: '6-高顺' },
+      { high: 3,  ranks: [12, 0, 1, 2, 3], label: '5-高轮顺' }
+    ];
+    if (feat.category < 4) {
+      for (let w = 0; w < straightWindows.length; w++) {
+        const win = straightWindows[w];
+        let onBoardCnt = 0;
+        const missing = [];
+        for (let k = 0; k < 5; k++) {
+          const rk = win.ranks[k];
+          if (boardRankCounts[rk] > 0) onBoardCnt++;
+          else missing.push(rk);
+        }
+        if (onBoardCnt >= 3 && missing.length > 0) {
+          const blockedRanks = missing.filter(rk => rk === r0 || rk === r1);
+          if (blockedRanks.length > 0) {
+            hasStraightBlocker = true;
+            const rkStr = Array.from(new Set(blockedRanks)).map(x => rankNames[x]).join('/');
+            const weight = onBoardCnt >= 4 ? 0.45 : 0.25;
+            bluffScore += weight;
+            callScore += onBoardCnt >= 4 ? 0.20 : 0.08;
+            tags.push(`顺子阻断 (${rkStr} 阻断${win.label})`);
+            notes.push(`牌面呈${onBoardCnt >= 4 ? '四张成顺高危' : '三连顺协调'}结构，你手持关键点数 ${rkStr}，直接压缩对手的${win.label}强价值组合。`);
+            break; // 取最高阶顺子阻断即可，避免冗余
+          }
+        }
+      }
+    }
+
+    // (C) 公对葫芦/明三条阻挡 & 顶对/顶暗三阻挡
+    if (feat.isPairedBoard) {
+      let pairedRank = -1;
+      for (let r = 12; r >= 0; r--) {
+        if (boardRankCounts[r] >= 2) {
+          pairedRank = r;
+          break;
+        }
+      }
+      if (pairedRank !== -1 && (r0 === pairedRank || r1 === pairedRank)) {
+        hasTopValueBlocker = true;
+        bluffScore += 0.25;
+        callScore += 0.20;
+        tags.push(`公对核心阻断 (${rankNames[pairedRank]})`);
+        notes.push(`公对牌面持有 ${rankNames[pairedRank]}，极大压缩对手三条与葫芦组合。`);
+      }
+    } else if (topBoardRank >= 0) {
+      if (r0 === topBoardRank || r1 === topBoardRank) {
+        hasTopValueBlocker = true;
+        bluffScore += 0.15;
+        callScore += 0.15;
+        tags.push(`顶牌阻断 (${rankNames[topBoardRank]} 顶对/顶暗三)`);
+        notes.push(`持有牌面最高张 ${rankNames[topBoardRank]}，削减对手顶对与顶暗三(Top Set)组合数。`);
+      } else if (isPair && r0 > topBoardRank) {
+        hasTopValueBlocker = true;
+        tags.push(`超对阻断 (${rankNames[r0]}${rankNames[r0]})`);
+        notes.push(`手持超对 ${rankNames[r0]}${rankNames[r0]} 封锁该档超对组合，同时不阻断对手在低牌面上的弱顶对支付范围。`);
+      } else if (feat.category === 0 && hiR > topBoardRank && hiR >= 11) {
+        tags.push(`高张超牌阻断 (${rankNames[hiR]})`);
+        bluffScore += 0.10;
+        notes.push(`手持高于牌面的 ${rankNames[hiR]}，小幅阻断对手超对与强顶对踢脚。`);
+      }
+    }
+
+    if (tags.length === 0) {
+      tags.push('中性牌面 · 无显著阻挡');
+      notes.push('当前两张底牌未显著阻断牌面坚果（花/顺/顶暗三）或对手空气诈唬范围，决策应主要依据底池赔率与范围胜率。');
+    }
+
+    // 综合方向标签
+    let direction = 'NEUTRAL';
+    let badgeText = '中性阻挡';
+    let badgeClass = 'blk-neutral';
+    if (hasReverseBlockerWarn && callScore <= -0.25 && toCallBB > 0) {
+      direction = 'CAUTION';
+      badgeText = '不利阻挡·谨慎抓诈';
+      badgeClass = 'blk-warn';
+    } else if (bluffScore >= 0.30) {
+      direction = 'BLUFF_PLUS';
+      badgeText = '强阻断·利于诈唬/施压';
+      badgeClass = 'blk-bluff';
+    } else if (callScore >= 0.25) {
+      direction = 'CALL_PLUS';
+      badgeText = '优良 Unblocker·利于抓诈';
+      badgeClass = 'blk-call';
+    } else if (bluffScore <= -0.15) {
+      direction = 'CAUTION';
+      badgeText = '无坚果阻断·慎诈唬';
+      badgeClass = 'blk-warn';
+    }
+
+    return {
+      direction,
+      badgeText,
+      badgeClass,
+      bluffScore: +Math.max(-1, Math.min(1, bluffScore)).toFixed(2),
+      callScore: +Math.max(-1, Math.min(1, callScore)).toFixed(2),
+      hasNutFlushBlocker,
+      hasStraightBlocker,
+      hasTopValueBlocker,
+      hasReverseBlockerWarn,
+      tags,
+      summary: notes.join(' ')
+    };
+  }
+
   global.PokerEvaluator = {
     RANKS,
     SUITS,
@@ -525,6 +806,7 @@
     getCategory,
     getCategoryName,
     estimateEquityVsRange,
-    analyzeHandFeatures
+    analyzeHandFeatures,
+    analyzeBlockers
   };
 })(typeof window !== 'undefined' ? window : globalThis);
