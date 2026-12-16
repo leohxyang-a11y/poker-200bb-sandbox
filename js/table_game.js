@@ -326,7 +326,11 @@
         : p.stackBB;
       const effectiveStackBB = +Math.min(p.stackBB, Math.max(0, maxOtherTotal - p.streetBetBB)).toFixed(2);
 
-      const minRaiseToTotal = +(this.currentBetBB + this.minRaiseIncrementBB).toFixed(2);
+      const maxTotalOnStreetBB = +(p.streetBetBB + p.stackBB).toFixed(1);
+      const minRaiseToTotal = Math.min(
+        maxTotalOnStreetBB,
+        Math.max(1.0, +(this.currentBetBB + this.minRaiseIncrementBB).toFixed(1))
+      );
       const minRaiseNeedAdd = Math.max(1.0, +(minRaiseToTotal - p.streetBetBB).toFixed(2));
 
       return {
@@ -338,8 +342,12 @@
         isHeroIP: this.isPlayerIP(pIdx),
         potBeforeBetBB: Math.max(0.5, this.potBeforeLastBetBB),
         currentPotBB: this.potBB,
+        heroStreetBetBB: +p.streetBetBB.toFixed(2),
+        currentBetBB: +this.currentBetBB.toFixed(2),
         toCallBB: Math.min(p.stackBB, toCallBB),
         minRaiseToBB: Math.min(p.stackBB, minRaiseNeedAdd),
+        minRaiseTotalBB: minRaiseToTotal,
+        maxTotalOnStreetBB,
         effectiveStackBB: Math.max(p.stackBB > 0 ? p.stackBB : 0, effectiveStackBB),
         raiseCount: this.street === 0 ? this.preflopRaiseCount : this.raiseCountStreet,
         openerPos: this.openerPos,
@@ -375,15 +383,18 @@
         const ctx = this.buildDecisionContext(0);
         const strategy = Brain.computeDualStrategy(ctx);
         let mappedType = 'call';
-        let addedAmt = toCall;
+        let chosenTotalOnStreetBB = +(p.streetBetBB + toCall).toFixed(2);
         if (actionType === 'fold') {
           mappedType = 'fold';
-          addedAmt = 0;
+          chosenTotalOnStreetBB = 0;
         } else if (actionType === 'bet' || actionType === 'raise') {
           mappedType = 'raise';
-          addedAmt = Math.min(p.stackBB, Math.max(toCall, +(targetRaiseTotalOnStreetBB - p.streetBetBB).toFixed(2)));
+          chosenTotalOnStreetBB = Math.min(
+            +(p.streetBetBB + p.stackBB).toFixed(1),
+            Math.max(+(this.currentBetBB + this.minRaiseIncrementBB).toFixed(1), +(+targetRaiseTotalOnStreetBB).toFixed(1))
+          );
         }
-        const gradeInfo = Brain.gradeHeroAction(strategy, mappedType, addedAmt, toCall);
+        const gradeInfo = Brain.gradeHeroAction(strategy, mappedType, chosenTotalOnStreetBB, toCall);
         this.heroStats.decisionsCount++;
         this.heroStats.gradeCounts[gradeInfo.grade] = (this.heroStats.gradeCounts[gradeInfo.grade] || 0) + 1;
         this.heroStats.totalEvLossBB = +(this.heroStats.totalEvLossBB + gradeInfo.evLoss).toFixed(2);
@@ -395,7 +406,6 @@
           potBB: this.potBB,
           toCallBB: toCall,
           heroActionDesc: this.describeAction(actionType, targetRaiseTotalOnStreetBB, p, toCall),
-          strategy,
           gradeInfo
         });
       }
@@ -614,7 +624,9 @@
         const decision = Brain.chooseBotAction(current.archetype, ctx);
         let targetTotal = 0;
         if (decision.type === 'bet' || decision.type === 'raise') {
-          targetTotal = +(current.streetBetBB + decision.amountBB).toFixed(2);
+          targetTotal = decision.targetTotalBB !== undefined
+            ? +decision.targetTotalBB.toFixed(2)
+            : +(current.streetBetBB + decision.amountBB).toFixed(2);
         }
         this.applyAction(current.idx, decision.type, targetTotal);
       }, 360);
