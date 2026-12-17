@@ -399,8 +399,55 @@
     }
     boardRanks.sort((a, b) => b - a);
 
-    const maxBoardSuit = Math.max(...boardSuitCounts);
+    let flushSuit = 0;
+    for (let s = 1; s < 4; s++) {
+      if (boardSuitCounts[s] > boardSuitCounts[flushSuit]) flushSuit = s;
+    }
+    const maxBoardSuit = boardSuitCounts[flushSuit];
+    const is4FlushBoard = maxBoardSuit === 4;
+    const is5FlushBoard = maxBoardSuit === 5;
     const isPairedBoard = new Set(boardRanks).size < boardRanks.length;
+
+    // 检测单张成顺高危牌面 (4-Straight Board: 任意5连窗口内已有>=4张公共牌)
+    let is4StraightBoard = false;
+    if (boardCards.length >= 4) {
+      let bMask = 0;
+      for (let i = 0; i < boardCards.length; i++) bMask |= (1 << (boardCards[i] >> 2));
+      const popcnt5 = (m) => {
+        let c = 0, x = m;
+        while (x) { x &= (x - 1); c++; }
+        return c;
+      };
+      // A-2-3-4-5 窗口 (bit12 + bit0..3)
+      const wheelMask = (1 << 12) | 0x0F;
+      if (popcnt5(bMask & wheelMask) >= 4) is4StraightBoard = true;
+      for (let low = 0; low <= 8 && !is4StraightBoard; low++) {
+        const winMask = 0x1F << low;
+        if (popcnt5(bMask & winMask) >= 4) is4StraightBoard = true;
+      }
+    }
+
+    // 计算 Hero 在主花色上的同花相对大小 (1=坚果花, 2=次坚果花, ..., 99=仅玩牌面公花或无花)
+    let heroFlushRank = -1;
+    let heroFlushNutRank = 99;
+    if (maxBoardSuit >= 3) {
+      const boardFlushRankSet = new Set();
+      for (let i = 0; i < boardCards.length; i++) {
+        if ((boardCards[i] & 3) === flushSuit) boardFlushRankSet.add(boardCards[i] >> 2);
+      }
+      for (let i = 0; i < 2; i++) {
+        if ((holeCards[i] & 3) === flushSuit) {
+          heroFlushRank = Math.max(heroFlushRank, holeCards[i] >> 2);
+        }
+      }
+      if ((cat === 5 || cat === 8) && heroFlushRank >= 0) {
+        let higherMissing = 0;
+        for (let r = 12; r > heroFlushRank; r--) {
+          if (!boardFlushRankSet.has(r)) higherMissing++;
+        }
+        heroFlushNutRank = higherMissing + 1;
+      }
+    }
 
     // 检查 Hero 是否有同花听牌 / 坚果同花阻断牌
     let flushDraw = false;
@@ -484,7 +531,10 @@
     wetness = Math.max(0.05, Math.min(0.95, wetness));
 
     let boardTextureLabel = '干燥静态牌面';
-    if (maxBoardSuit >= 3) boardTextureLabel = '单色/同花成牌高危面';
+    if (is5FlushBoard) boardTextureLabel = '五张公共同花牌面';
+    else if (is4FlushBoard) boardTextureLabel = '单张成花极危面 (4-Flush)';
+    else if (maxBoardSuit >= 3) boardTextureLabel = '单色/同花成牌高危面';
+    else if (is4StraightBoard) boardTextureLabel = '单张成顺高危面 (4-Straight)';
     else if (isPairedBoard && wetness < 0.35) boardTextureLabel = '公对干燥牌面';
     else if (wetness >= 0.6) boardTextureLabel = '高度湿润动态连张面';
     else if (wetness >= 0.35) boardTextureLabel = '中等协调牌面';
@@ -497,6 +547,12 @@
       flushDraw,
       nutFlushDraw,
       nutFlushBlocker,
+      flushSuit,
+      is4FlushBoard,
+      is5FlushBoard,
+      is4StraightBoard,
+      heroFlushRank,
+      heroFlushNutRank,
       oesd,
       gutshot,
       wetness,
