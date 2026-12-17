@@ -392,12 +392,28 @@
 
     // 分析牌面湿润度与结构
     const boardSuitCounts = [0, 0, 0, 0];
+    const boardRankCounts = new Uint8Array(13);
     const boardRanks = [];
+    let boardRankMask = 0;
     for (let i = 0; i < boardCards.length; i++) {
+      const br = boardCards[i] >> 2;
       boardSuitCounts[boardCards[i] & 3]++;
-      boardRanks.push(boardCards[i] >> 2);
+      boardRankCounts[br]++;
+      boardRanks.push(br);
+      boardRankMask |= (1 << br);
     }
     boardRanks.sort((a, b) => b - a);
+
+    let boardMaxRankCount = 0;
+    let boardPairsCount = 0;
+    for (let r = 0; r < 13; r++) {
+      if (boardRankCounts[r] > boardMaxRankCount) boardMaxRankCount = boardRankCounts[r];
+      if (boardRankCounts[r] === 2) boardPairsCount++;
+    }
+    const isPairedBoard = boardMaxRankCount >= 2;
+    const isDoublePairedBoard = boardPairsCount >= 2;
+    const isTripsBoard = boardMaxRankCount === 3;
+    const isQuadsBoard = boardMaxRankCount === 4;
 
     let flushSuit = 0;
     for (let s = 1; s < 4; s++) {
@@ -406,13 +422,20 @@
     const maxBoardSuit = boardSuitCounts[flushSuit];
     const is4FlushBoard = maxBoardSuit === 4;
     const is5FlushBoard = maxBoardSuit === 5;
-    const isPairedBoard = new Set(boardRanks).size < boardRanks.length;
+    const is5StraightBoard = boardCards.length === 5 && STRAIGHT_TABLE[boardRankMask] !== -1;
+
+    // 检测是否完全“玩牌面”(Playing the Board: 5张公共牌本身的分值等于 Hero 7张牌分值)
+    let isPlayingTheBoard = false;
+    if (boardCards.length === 5) {
+      const boardOnlyScore = evaluateCards(boardCards);
+      if (score === boardOnlyScore) {
+        isPlayingTheBoard = true;
+      }
+    }
 
     // 检测单张成顺高危牌面 (4-Straight Board: 任意5连窗口内已有>=4张公共牌)
     let is4StraightBoard = false;
     if (boardCards.length >= 4) {
-      let bMask = 0;
-      for (let i = 0; i < boardCards.length; i++) bMask |= (1 << (boardCards[i] >> 2));
       const popcnt5 = (m) => {
         let c = 0, x = m;
         while (x) { x &= (x - 1); c++; }
@@ -420,11 +443,23 @@
       };
       // A-2-3-4-5 窗口 (bit12 + bit0..3)
       const wheelMask = (1 << 12) | 0x0F;
-      if (popcnt5(bMask & wheelMask) >= 4) is4StraightBoard = true;
+      if (popcnt5(boardRankMask & wheelMask) >= 4) is4StraightBoard = true;
       for (let low = 0; low <= 8 && !is4StraightBoard; low++) {
         const winMask = 0x1F << low;
-        if (popcnt5(bMask & winMask) >= 4) is4StraightBoard = true;
+        if (popcnt5(boardRankMask & winMask) >= 4) is4StraightBoard = true;
       }
+    }
+
+    // 计算 Hero 在 4-Straight / 5-Straight 牌面上的顺子相对坚果排名 (1=坚果顺, 2+=次坚果/底端顺)
+    let heroStraightNutRank = 99;
+    if (cat === 4 && (is4StraightBoard || is5StraightBoard)) {
+      const heroStHigh = score & 0xF;
+      const higherStraightHighs = new Set();
+      for (let r = 0; r < 13; r++) {
+        const stH = STRAIGHT_TABLE[boardRankMask | (1 << r)];
+        if (stH > heroStHigh) higherStraightHighs.add(stH);
+      }
+      heroStraightNutRank = higherStraightHighs.size + 1;
     }
 
     // 计算 Hero 在主花色上的同花相对大小 (1=坚果花, 2=次坚果花, ..., 99=仅玩牌面公花或无花)
@@ -432,15 +467,21 @@
     let heroFlushNutRank = 99;
     if (maxBoardSuit >= 3) {
       const boardFlushRankSet = new Set();
+      let minBoardFlushRank = 99;
       for (let i = 0; i < boardCards.length; i++) {
-        if ((boardCards[i] & 3) === flushSuit) boardFlushRankSet.add(boardCards[i] >> 2);
+        if ((boardCards[i] & 3) === flushSuit) {
+          const br = boardCards[i] >> 2;
+          boardFlushRankSet.add(br);
+          if (br < minBoardFlushRank) minBoardFlushRank = br;
+        }
       }
       for (let i = 0; i < 2; i++) {
         if ((holeCards[i] & 3) === flushSuit) {
           heroFlushRank = Math.max(heroFlushRank, holeCards[i] >> 2);
         }
       }
-      if ((cat === 5 || cat === 8) && heroFlushRank >= 0) {
+      const heroFlushPlays = heroFlushRank >= 0 && (!is5FlushBoard || heroFlushRank > minBoardFlushRank);
+      if ((cat === 5 || cat === 8) && heroFlushPlays) {
         let higherMissing = 0;
         for (let r = 12; r > heroFlushRank; r--) {
           if (!boardFlushRankSet.has(r)) higherMissing++;
@@ -502,19 +543,23 @@
     const oesd = outsToStraight >= 8;
     const gutshot = outsToStraight === 4;
 
-    // 顶对/超对细分判断
+    // 顶对/超对细分判断（公对牌面若仅凭公对构成一对，标记为 board_pair_only 防止误判为真成对）
     let pairType = 'none';
     if (boardCards.length >= 3 && cat === 1) {
-      const r0 = holeCards[0] >> 2, r1 = holeCards[1] >> 2;
-      const topBoard = boardRanks[0];
-      if (r0 === r1 && r0 > topBoard) pairType = 'overpair';
-      else if (r0 === topBoard || r1 === topBoard) {
-        const kicker = r0 === topBoard ? r1 : r0;
-        pairType = kicker >= 10 ? 'top_pair_good_kicker' : 'top_pair_weak_kicker';
-      } else if (boardRanks.length >= 2 && (r0 === boardRanks[1] || r1 === boardRanks[1])) {
-        pairType = 'second_pair';
+      if (isPairedBoard) {
+        pairType = 'board_pair_only';
       } else {
-        pairType = 'under_or_bottom_pair';
+        const r0 = holeCards[0] >> 2, r1 = holeCards[1] >> 2;
+        const topBoard = boardRanks[0];
+        if (r0 === r1 && r0 > topBoard) pairType = 'overpair';
+        else if (r0 === topBoard || r1 === topBoard) {
+          const kicker = r0 === topBoard ? r1 : r0;
+          pairType = kicker >= 10 ? 'top_pair_good_kicker' : 'top_pair_weak_kicker';
+        } else if (boardRanks.length >= 2 && (r0 === boardRanks[1] || r1 === boardRanks[1])) {
+          pairType = 'second_pair';
+        } else {
+          pairType = 'under_or_bottom_pair';
+        }
       }
     }
 
@@ -533,6 +578,10 @@
     let boardTextureLabel = '干燥静态牌面';
     if (is5FlushBoard) boardTextureLabel = '五张公共同花牌面';
     else if (is4FlushBoard) boardTextureLabel = '单张成花极危面 (4-Flush)';
+    else if (isQuadsBoard) boardTextureLabel = '公共四条特殊牌面';
+    else if (isTripsBoard) boardTextureLabel = '公共三条高危牌面';
+    else if (isDoublePairedBoard) boardTextureLabel = '公共双对葫芦威胁面';
+    else if (is5StraightBoard) boardTextureLabel = '五张公共顺子牌面';
     else if (maxBoardSuit >= 3) boardTextureLabel = '单色/同花成牌高危面';
     else if (is4StraightBoard) boardTextureLabel = '单张成顺高危面 (4-Straight)';
     else if (isPairedBoard && wetness < 0.35) boardTextureLabel = '公对干燥牌面';
@@ -551,8 +600,14 @@
       is4FlushBoard,
       is5FlushBoard,
       is4StraightBoard,
+      is5StraightBoard,
+      isDoublePairedBoard,
+      isTripsBoard,
+      isQuadsBoard,
+      isPlayingTheBoard,
       heroFlushRank,
       heroFlushNutRank,
+      heroStraightNutRank,
       oesd,
       gutshot,
       wetness,
@@ -678,7 +733,7 @@
     for (let i = 0; i < 2; i++) {
       if ((holeCards[i] & 3) === domSuit) heroDomCards.push(holeCards[i]);
     }
-    const heroHasFlush = feat.category >= 5 && (heroDomCards.length + domCount >= 5);
+    const heroHasFlush = feat.category >= 5 && heroDomCards.length >= 1 && (heroDomCards.length + domCount >= 5) && !feat.isPlayingTheBoard;
     const boardHasAceOfDom = boardCards.some(c => (c & 3) === domSuit && (c >> 2) === 12);
 
     if (domCount >= 3) {
