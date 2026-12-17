@@ -66,6 +66,8 @@
         autoTopUpCount: 0
       };
       this.botTimer = null;
+      this._cachedHeroAdvice = null;
+      this._cachedHeroAdviceKey = '';
 
       this.initSeats(options.botArchetypes);
     }
@@ -204,6 +206,8 @@
       this.preflopAggressorIdx = -1;
       this.cbetFiredOnFlop = false;
       this.handOver = false;
+      this._cachedHeroAdvice = null;
+      this._cachedHeroAdviceKey = '';
 
       // 1. 执行 200BB 自动补码规则: 若筹码 < 100BB (含 0BB 清台)，自动补满至 200BB
       for (const p of this.players) {
@@ -348,8 +352,9 @@
         minRaiseToBB: Math.min(p.stackBB, minRaiseNeedAdd),
         minRaiseTotalBB: minRaiseToTotal,
         maxTotalOnStreetBB,
-        effectiveStackBB: Math.max(p.stackBB > 0 ? p.stackBB : 0, effectiveStackBB),
+        effectiveStackBB: Math.max(0, effectiveStackBB),
         raiseCount: this.street === 0 ? this.preflopRaiseCount : this.raiseCountStreet,
+        preflopRaiseCount: this.preflopRaiseCount,
         openerPos: this.openerPos,
         wasHeroPreAggressor: this.preflopAggressorIdx === pIdx,
         villainArchetype: villain ? villain.archetype : 'GTO',
@@ -359,13 +364,20 @@
     }
 
     /**
-     * 获取当前 Hero 实时教练建议
+     * 获取当前 Hero 实时教练建议（同一决策节点缓存，确保面板提示与动作评分 100% 一致）
      */
     getHeroLiveCoachAdvice() {
       if (this.handOver || this.actingIdx !== 0) return null;
+      const p0 = this.players[0];
+      const cacheKey = `${this.handNumber}|${this.street}|${this.potBB}|${this.currentBetBB}|${this.raiseCountStreet}|${p0.streetBetBB}`;
+      if (this._cachedHeroAdvice && this._cachedHeroAdviceKey === cacheKey) {
+        return this._cachedHeroAdvice;
+      }
       const ctx = this.buildDecisionContext(0);
       const strategy = Brain.computeDualStrategy(ctx);
-      return { ctx, strategy };
+      this._cachedHeroAdvice = { ctx, strategy };
+      this._cachedHeroAdviceKey = cacheKey;
+      return this._cachedHeroAdvice;
     }
 
     /**
@@ -378,10 +390,12 @@
       const p = this.players[pIdx];
       const toCall = Math.min(p.stackBB, Math.max(0, +(this.currentBetBB - p.streetBetBB).toFixed(2)));
 
-      // 若是 Hero 行动，先记录教练评分！
+      // 若是 Hero 行动，先复用同一节点缓存的教练策略进行评分，避免二次蒙特卡洛导致数字漂移！
       if (p.isHero) {
-        const ctx = this.buildDecisionContext(0);
-        const strategy = Brain.computeDualStrategy(ctx);
+        const advice = this.getHeroLiveCoachAdvice();
+        const strategy = advice ? advice.strategy : Brain.computeDualStrategy(this.buildDecisionContext(0));
+        this._cachedHeroAdvice = null;
+        this._cachedHeroAdviceKey = '';
         let mappedType = 'call';
         let chosenTotalOnStreetBB = +(p.streetBetBB + toCall).toFixed(2);
         if (actionType === 'fold') {
@@ -665,6 +679,7 @@
       )).sort((a, b) => a - b);
 
       let prevLevel = 0;
+      let totalRakeBB = 0;
       const winnings = {};
       const winnerNamesSet = new Set();
 
@@ -677,13 +692,16 @@
         prevLevel = lvl;
         if (slicePot <= 0.001) continue;
 
-        if (this.rakeEnabled && this.board.length >= 3) {
-          const rake = Math.min(1.5, +(slicePot * 0.05).toFixed(2));
-          slicePot = Math.max(0, +(slicePot - rake).toFixed(2));
-        }
-
         const eligible = alive.filter(p => p.totalInvestedBB >= lvl - 0.005);
         if (eligible.length === 0) continue;
+
+        // 仅对存在竞争的底池 (>=2人有资格争夺) 抽水，绝不对无人跟注的 Uncalled Bet 抽水，且全手总抽水封顶 3.0 BB
+        if (this.rakeEnabled && this.board.length >= 3 && eligible.length >= 2) {
+          const remainingCap = Math.max(0, +(3.0 - totalRakeBB).toFixed(2));
+          const rake = Math.min(remainingCap, +(slicePot * 0.05).toFixed(2));
+          totalRakeBB = +(totalRakeBB + rake).toFixed(2);
+          slicePot = Math.max(0, +(slicePot - rake).toFixed(2));
+        }
 
         let bestScore = -1;
         for (const ep of eligible) {
