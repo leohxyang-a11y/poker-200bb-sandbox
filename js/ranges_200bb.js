@@ -262,8 +262,27 @@
   function getPreflopGTOFrequencies(params) {
     const { comboKey, heroPos, isHeadsUp, raiseCount, openerPos, isHeroIP, toCallBB, potBB, currentBetBB } = params;
 
-    // 1. 无人加注 (Unopened / Limped -> RFI)
+    // 1. 无人加注 (Unopened / Limped -> RFI 或 BB 面对平跟隔离)
     if (raiseCount === 0) {
+      if (heroPos === 'BB' && toCallBB <= 0.01) {
+        const bbIsoMap = parseRangeSpec({
+          '88+': 1.0, '66-77': 0.55,
+          'ATs+': 1.0, 'A8s-A9s': 0.60, 'A4s-A5s': 0.50,
+          'KJs+': 1.0, 'KTs': 0.65, 'QJs': 1.0, 'QTs': 0.55, 'JTs': 0.70, 'T9s': 0.45,
+          'AJo+': 1.0, 'KQo': 1.0
+        });
+        const isoFreq = bbIsoMap[comboKey] || 0;
+        const isoSize = isHeadsUp ? 3.5 : 4.0;
+        return {
+          raise: isoFreq,
+          call: +(1 - isoFreq).toFixed(2),
+          fold: 0,
+          raiseSizeBB: isoSize,
+          activeRange: bbIsoMap,
+          scenarioTitle: `${isHeadsUp ? 'HU BB' : 'BB'} 面对平跟 (vs Limp · 隔离或免费看牌)`,
+          note: '大盲位面对对手平跟(Limp)已拥有免费看翻牌权利：仅用强价值牌与少量优质同花构建极化隔离加注(3.5~4BB)，其余边缘/中等牌直接免费过牌看翻牌实现胜率。'
+        };
+      }
       const rfiKey = isHeadsUp ? 'HU_BTN' : (RFI_200BB[heroPos] ? heroPos : 'CO');
       const rfiMap = RFI_200BB[rfiKey];
       const openFreq = rfiMap[comboKey] || 0;
