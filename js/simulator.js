@@ -38,21 +38,30 @@
     const cards = hole.concat(board);
     const val = Eval.evaluateCards(cards);
     const cat = val >>> 20;
+    // 检查公共牌结构（防 4-Flush 无花或公三条/公双对高估牌力）
+    const bSuits = [0, 0, 0, 0];
+    const bRankSet = new Set();
+    let maxBoard = 0;
+    for (let i = 0; i < board.length; i++) {
+      bSuits[board[i] & 3]++;
+      const br = board[i] >> 2;
+      bRankSet.add(br);
+      if (br > maxBoard) maxBoard = br;
+    }
+    const is4Flush = bSuits[0] >= 4 || bSuits[1] >= 4 || bSuits[2] >= 4 || bSuits[3] >= 4;
+    const isPaired = bRankSet.size < board.length;
+
     if (cat >= 6) return 0.98; // 葫芦+
-    if (cat === 5) return 0.93; // 同花
-    if (cat === 4) return 0.89; // 顺子
-    if (cat === 3) return 0.84; // 三条
-    if (cat === 2) return 0.76; // 两对
+    if (cat === 5) return isPaired ? 0.86 : 0.93; // 同花
+    if (cat === 4) return is4Flush ? 0.52 : (isPaired ? 0.80 : 0.89); // 顺子（4-Flush 牌面大幅贬值）
+    if (cat === 3) return is4Flush ? 0.48 : 0.84; // 三条
+    if (cat === 2) return is4Flush ? 0.44 : 0.76; // 两对
     if (cat === 1) {
+      if (isPaired) return 0.24; // 仅靠公对凑的一对实质为高牌
       const pairRank = (val >>> 12) & 0xf;
-      let maxBoard = 0;
-      for (let i = 0; i < board.length; i++) {
-        const br = board[i] >> 2;
-        if (br > maxBoard) maxBoard = br;
-      }
-      if (pairRank > maxBoard) return 0.70; // 超对
-      if (pairRank === maxBoard) return 0.62; // 顶对
-      return 0.44; // 中底对
+      if (pairRank > maxBoard) return is4Flush ? 0.42 : 0.70; // 超对
+      if (pairRank === maxBoard) return is4Flush ? 0.40 : 0.62; // 顶对
+      return is4Flush ? 0.30 : 0.44; // 中底对
     }
     // 高牌检查同花听牌 / 顺听潜力
     if (board.length < 5) {
@@ -361,8 +370,8 @@
     const totalHands = config.hands || 3000;
     const villainPool = config.villainPool || 'MIXED_POOL'; // 'STATION' | 'NIT' | 'MANIAC' | 'TAG_LEAK' | 'GTO' | 'MIXED_POOL'
 
-    const trackGTO = { stack: 200.0, buyIns: 200.0, topUps: 0, curve: [0], maxDrawdown: 0, peak: 0 };
-    const trackExploit = { stack: 200.0, buyIns: 200.0, topUps: 0, curve: [0], maxDrawdown: 0, peak: 0 };
+    const trackGTO = { stack: 200.0, buyIns: 200.0, topUps: 0, curve: [{ hand: 0, netBB: 0 }], maxDrawdown: 0, peak: 0 };
+    const trackExploit = { stack: 200.0, buyIns: 200.0, topUps: 0, curve: [{ hand: 0, netBB: 0 }], maxDrawdown: 0, peak: 0 };
     const vilForGTO = { stack: 200.0, buyIns: 200.0 };
     const vilForExploit = { stack: 200.0, buyIns: 200.0 };
     const obsGTO = { hands: 0 };
