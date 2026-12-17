@@ -282,10 +282,10 @@
       const canRaise = maxTotalOnStreet > table.currentBetBB + 0.01;
       document.getElementById('btnBetRaise').disabled = !canRaise;
       document.getElementById('sizingControls').classList.toggle('hidden', !canRaise);
+      currentLiveAdvice = table.getHeroLiveCoachAdvice();
 
       if (canRaise) {
-        const advice = table.getHeroLiveCoachAdvice();
-        currentLiveAdvice = advice;
+        const advice = currentLiveAdvice;
         const isExam = table.coachMode === 'EXAM';
         const btnRec = document.getElementById('btnRecSize');
         let recTotal = minTotalOnStreet;
@@ -318,6 +318,8 @@
         num.value = recTotal.toFixed(1);
         updateRaiseButtonLabel(recTotal, table.currentBetBB);
       }
+    } else {
+      currentLiveAdvice = null;
     }
   }
 
@@ -407,8 +409,13 @@
     updateMobileCoachSummary(`教练建议: ${bestAct} · 胜率 ${(strategy.equity * 100).toFixed(0)}% · 点看推导`);
 
     function buildFreqBar(obj) {
-      const rPct = Math.round(obj.raise * 100);
-      const cPct = Math.round(obj.call * 100);
+      let rPct = Math.max(0, Math.round((obj.raise || 0) * 100));
+      let cPct = Math.max(0, Math.round((obj.call || 0) * 100));
+      if (rPct + cPct > 100) {
+        const over = rPct + cPct - 100;
+        if (rPct >= cPct) rPct -= over;
+        else cPct -= over;
+      }
       const fPct = Math.max(0, 100 - rPct - cPct);
       return `
         <div class="freq-bar">
@@ -508,8 +515,13 @@
 
     function normalizeLegacyFreq(obj) {
       if (!obj) return null;
-      const r = Math.round((obj.raise || 0) * 100);
-      const c = Math.round((obj.call || 0) * 100);
+      let r = Math.max(0, Math.round((obj.raise || 0) * 100));
+      let c = Math.max(0, Math.round((obj.call || 0) * 100));
+      if (r + c > 100) {
+        const over = r + c - 100;
+        if (r >= c) r -= over;
+        else c -= over;
+      }
       const f = Math.max(0, 100 - r - c);
       return { raise: r, call: c, fold: f };
     }
@@ -595,6 +607,18 @@
 
   document.getElementById('selTableMode').addEventListener('change', e => {
     table.mode = e.target.value;
+    table.heroStats = {
+      handsPlayed: 0,
+      decisionsCount: 0,
+      gradeCounts: { S: 0, A: 0, B: 0, C: 0, D: 0 },
+      totalEvLossBB: 0,
+      profitCurve: [0],
+      autoTopUpCount: 0
+    };
+    table.sessionHistory = [];
+    table.heroDecisionReviews = [];
+    table.logs = [];
+    currentLiveAdvice = null;
     table.initSeats();
     renderSeatConfigDrawer();
     handleTableStateChange();
@@ -748,7 +772,10 @@
   });
   document.getElementById('btnBetRaise').addEventListener('click', () => {
     if (table.handOver || table.actingIdx !== 0) return;
-    const val = parseFloat(numBet.value) || 2.5;
+    const minVal = parseFloat(rngBet.min) || 1.0;
+    const maxVal = parseFloat(rngBet.max) || 200.0;
+    const rawVal = parseFloat(numBet.value);
+    const val = isNaN(rawVal) ? minVal : Math.min(maxVal, Math.max(minVal, rawVal));
     table.applyAction(0, table.currentBetBB <= 0.01 ? 'bet' : 'raise', val);
   });
 
